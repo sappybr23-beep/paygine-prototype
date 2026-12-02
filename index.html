@@ -79,6 +79,18 @@ h1 sup { font-size: 14px; font-weight: 400; color: var(--text-2); vertical-align
 .btn:active { transform: scale(.98); }
 .btn.sm { height: 44px; font-size: 15px; padding: 0 20px; border-radius: 22px; }
 
+/* search */
+.search { display: inline-flex; align-items: center; gap: 8px; width: 320px; height: 36px; padding: 0 8px 0 12px; border-radius: 18px; background: var(--surface); color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
+.search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--text); font-size: 14px; padding: 0; }
+.search input:focus-visible { outline: none; }
+.search input::placeholder { color: #8a8a90; }
+.search button { width: 24px; height: 24px; border-radius: 12px; display: grid; place-items: center; color: var(--text-2); }
+.search button:hover { background: var(--field); color: var(--text); }
+mark { background: #dfe1fb; color: inherit; border-radius: 3px; }
+.empty { padding: 48px 16px 56px; text-align: center; font-size: 14px; line-height: 20px; color: var(--text-2); }
+.empty b { display: block; color: var(--text); font-size: 16px; font-weight: 600; margin-bottom: 4px; }
+.empty .pill { margin-top: 16px; }
+
 /* dropdown */
 .menu { position: absolute; top: calc(100% + 6px); left: 0; min-width: 180px; background: var(--surface); border-radius: 14px; box-shadow: 0 8px 32px rgba(25,28,31,.12); padding: 6px; z-index: 30; animation: menuIn .18s var(--ease); }
 @keyframes menuIn { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
@@ -196,11 +208,11 @@ h1 sup { font-size: 14px; font-weight: 400; color: var(--text-2); vertical-align
 .copy-btn { color: #9a9aa0; border-radius: 6px; padding: 2px; transition: color .2s; }
 .copy-btn:hover { color: var(--accent); }
 .amount-card { position: relative; overflow: hidden; padding: 16px; height: 150px; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; }
-.amount-card::after { content: ""; position: absolute; right: -60px; bottom: -90px; width: 360px; height: 260px; background: radial-gradient(closest-side, rgba(74,201,102,.45), rgba(74,201,102,0)); pointer-events: none; }
+.amount-card::after { content: ""; position: absolute; right: -60px; bottom: -90px; width: 360px; height: 260px; background: radial-gradient(closest-side, color-mix(in srgb, var(--g, #4ac966) 45%, transparent), transparent); pointer-events: none; }
 .amount-card .tags { position: absolute; right: 16px; top: 16px; display: flex; gap: 8px; z-index: 1; }
 .tag { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border-radius: 16px; background: rgba(255,255,255,.85); font-size: 13px; font-weight: 500; }
-.tag.ok { color: var(--green); }
-.tag.ok::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--green-bar); }
+.tag.ok { color: var(--gt, var(--green)); }
+.tag.ok::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--g, var(--green-bar)); }
 .amt { font-size: 32px; line-height: 42px; font-weight: 600; letter-spacing: -.64px; }
 .amt .dim { color: var(--muted); font-size: 22px; font-weight: 500; }
 .amt .rub { font-size: 22px; }
@@ -397,6 +409,8 @@ const S = {
   route: 'home',
   homePeriod: 'Сегодня', homeSector: 'Все секторы',
   orderTab: 0,
+  orderIdx: 0,
+  qPay: null, qSec: null, // null — поиск свёрнут
   orderView: 'page',      // page | drawer
   newVariant: 'tabs',     // tabs | extra | float
   newMode: 'none',        // none | items
@@ -426,7 +440,9 @@ window.addEventListener('hashchange', () => { closeLayer(true); render(); });
 
 function render() {
   const h = location.hash.slice(1);
-  S.route = ROUTES.includes(h) ? h : 'home';
+  const om = h.match(/^order-(\d+)$/);
+  if (om && ORDERS[om[1]]) S.orderIdx = +om[1];
+  S.route = om ? 'order' : ROUTES.includes(h) ? h : 'home';
   const navActive = S.route === 'order' ? 'payments' : S.route;
   $('#app').innerHTML = `
     <aside class="sidebar">
@@ -460,6 +476,43 @@ function dropdown(anchor, options, current, onPick) {
   anchor.appendChild(m);
   $$('button', m).forEach((b, i) => b.addEventListener('click', ev => { ev.stopPropagation(); m.remove(); onPick(options[i]); }));
 }
+
+/* ---------- Поиск ---------- */
+const escH = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+// пробелы и регистр не важны, е = ё
+function searchRe(q) {
+  const chars = [...(q || '').replace(/\s/g, '')];
+  if (!chars.length) return null;
+  return new RegExp(chars.map(c => /[её]/i.test(c) ? '[её]' : /[.,]/.test(c) ? '[.,]' : c.replace(/[\\^$*+?()[\]{}|\/-]/g, '\\$&')).join('\\s*'), 'gi');
+}
+function hl(text, re) {
+  if (!re) return escH(text);
+  let out = '', last = 0;
+  for (const m of text.matchAll(re)) { out += escH(text.slice(last, m.index)) + '<mark>' + escH(m[0]) + '</mark>'; last = m.index + m[0].length; }
+  return out + escH(text.slice(last));
+}
+const matches = (fields, re) => !re || fields.some(f => f && f.search(re) >= 0);
+function mountSearch(slot, key, placeholder, onChange) {
+  const draw = focus => {
+    if (S[key] === null) {
+      slot.innerHTML = `<button class="pill" data-open>${ic('search', 16)}Поиск</button>`;
+      $('[data-open]', slot).addEventListener('click', () => { S[key] = ''; draw(true); });
+      return;
+    }
+    slot.innerHTML = `<div class="search">${ic('search', 16)}<input id="${key}" placeholder="${placeholder}" aria-label="${placeholder}" autocomplete="off" spellcheck="false"><button data-x aria-label="Закрыть поиск">${ic('x', 16)}</button></div>`;
+    const inp = $('input', slot);
+    inp.value = S[key];
+    inp.addEventListener('input', () => { S[key] = inp.value; onChange(); });
+    const close = () => { S[key] = null; draw(); onChange(); };
+    inp.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
+    inp.addEventListener('blur', () => { if (!inp.value.trim() && inp.isConnected) setTimeout(() => { if (inp.isConnected && document.activeElement !== inp) { S[key] = null; draw(); } }, 150); });
+    $('[data-x]', slot).addEventListener('click', close);
+    if (focus) inp.focus();
+  };
+  draw();
+  return { reset() { S[key] = ''; draw(true); onChange(); } };
+}
+const emptyHtml = q => `<div class="empty"><b>Ничего не найдено</b>По запросу «${escH(q.trim())}» нет результатов<br><button class="pill" style="padding:0 14px" data-reset>Сбросить поиск</button></div>`;
 
 /* ---------- Prototype variant switcher ---------- */
 function renderProto() {
@@ -698,7 +751,7 @@ function Payments(main) {
     <div class="h-row">
       <div class="tabs-title"><button class="on">Заказы</button><button data-toast="Раздел «Операции» в макетах пока не отрисован">Операции</button></div>
       <div style="display:flex;gap:8px">
-        <button class="pill">${ic('search', 16)}Поиск</button>
+        <span id="paySearch" style="display:inline-flex"></span>
         <button class="pill" data-toast="Отчёт сформирован и отправлен на почту">${ic('download', 16)}Выгрузить отчёт</button>
       </div>
     </div>
@@ -713,16 +766,7 @@ function Payments(main) {
         <span class="sort">ID заказа ${ic('sort', 14)}</span><span>Создана</span><span class="right" style="display:flex">Сумма, ₽</span><span>Статус</span><span>Сектор</span><span>Номер заказа</span><span>Описание заказа</span>
         <button style="justify-self:end;color:#717173" data-toast="Настройка колонок таблицы">${ic('gear', 20, 1.5)}</button>
       </div>
-      ${ORDERS.map((o, i) => `
-      <div class="tr td-row row-in" data-row="${i}" style="--d:${80 + i * 40}ms">
-        <div class="id-link">${o[0]}</div>
-        <div><div class="c-main num">${o[1]}</div><div class="c-sub">${o[2]}</div></div>
-        <div class="right"><div class="c-main num">${o[3]}</div>${o[4] ? `<div class="c-sub right">${o[4] === 'sbp' ? SBP + 'СБП' : ic('card', 12) + '•• 2256'}</div>` : ''}</div>
-        <div><span class="st" style="--c:${o[5][1]}">${o[5][0]}</span></div>
-        <div><div class="c-main">${o[6]}</div><div class="c-sub">${o[7]}</div></div>
-        <div class="c-main">${o[8]}</div>
-        <div class="c-main ellipsis" style="grid-column: span 2">${o[9]}</div>
-      </div>`).join('')}
+      <div id="payRows"></div>
     </div>
   </div>`;
   $$('[data-menu]', main).forEach(b => b.addEventListener('click', e => {
@@ -730,38 +774,85 @@ function Payments(main) {
     const opts = lbl.startsWith('Период') ? ['Сегодня', 'Вчера', '22 сен – 23 сен', 'Неделя', 'Месяц'] : lbl.startsWith('Сектор') ? ['Все', '9855', '5423', '6543'] : lbl === 'Статус' ? ['Все', 'Оплачен', 'Ожидает оплаты', 'Истёк срок'] : lbl === 'Регулярный платёж' ? ['Все', 'Да', 'Нет'] : ['Все', 'Карта', 'СБП'];
     dropdown(b, opts, null, v => toast(`Фильтр: ${v}`));
   }));
-  $$('[data-row]', main).forEach(r => r.addEventListener('click', () => {
-    if (S.orderView === 'drawer') openOrderDrawer(); else { S.orderTab = 0; go('order'); }
-  }));
+  const box = $('#payRows', main);
+  const rows = () => {
+    const re = searchRe(S.qPay);
+    const found = ORDERS.map((o, i) => [o, i]).filter(([o]) => matches([o[0], o[1], o[2], o[3], o[4] === 'card' ? '•• 2256' : o[4] === 'sbp' ? 'СБП' : '', o[5][0], o[6], o[7], o[8], o[9]], re));
+    if (!found.length) {
+      box.innerHTML = emptyHtml(S.qPay);
+      $('[data-reset]', box).addEventListener('click', () => search.reset());
+      return;
+    }
+    box.innerHTML = found.map(([o, i]) => `
+      <div class="tr td-row" data-row="${i}">
+        <div class="id-link">${hl(o[0], re)}</div>
+        <div><div class="c-main">${hl(o[1], re)}</div><div class="c-sub">${hl(o[2], re)}</div></div>
+        <div class="right"><div class="c-main">${hl(o[3], re)}</div>${o[4] ? `<div class="c-sub right">${o[4] === 'sbp' ? SBP + hl('СБП', re) : ic('card', 12) + hl('•• 2256', re)}</div>` : ''}</div>
+        <div><span class="st" style="--c:${o[5][1]}"><span>${hl(o[5][0], re)}</span></span></div>
+        <div><div class="c-main">${hl(o[6], re)}</div><div class="c-sub" style="display:block">${hl(o[7], re)}</div></div>
+        <div class="c-main">${hl(o[8], re)}</div>
+        <div class="c-main ellipsis" style="grid-column: span 2">${hl(o[9], re)}</div>
+      </div>`).join('');
+    $$('[data-row]', box).forEach(r => r.addEventListener('click', () => {
+      S.orderIdx = +r.dataset.row;
+      if (S.orderView === 'drawer') openOrderDrawer(); else { S.orderTab = 0; go('order-' + S.orderIdx); }
+    }));
+  };
+  const search = mountSearch($('#paySearch', main), 'qPay', 'ID, сумма, сектор, описание', rows);
+  rows();
 }
 
 /* ============================================================
    КАРТОЧКА ЗАКАЗА
    ============================================================ */
-const DETAILS = [['Создан', '27 ноября 12:52'], ['Описание', 'Майка 42 S белый 1 шт. Шорты 44 M красный 1 шт'], ['№ заказа', '856765'], ['Сектор', '5654 · ИП Иванов Иван Иванович'], ['Электронная почта', 'test@mail.ru'], ['Номер договора', '23344'], ['Номер счета', '40903 898 0 8498 0 448 393'], ['ФИО', 'Шапокляк Шариса Шапокляковна'], ['Город', 'Санкт-Петербург']];
-const REGULAR = [['Статус', '<span class="st">Активный</span>'], ['Период', '27 января 2026 - 27 января 2027'], ['Списания', 'По понедельникам'], ['Сумма', '3 200 ₽']];
-const OPS = [
-  ['Регулярный платёж', '12:00:32', '28 окт', ['В обработке', 'var(--orange)'], ''],
-  ['Регулярный платёж', '12:00:12', '27 окт', ['Ошибка', 'var(--red)'], 'Операция не завершена. ПЦ не получил ответ от банка-эмитента'],
-  ['Регулярный платёж', '12:00:57', '27 сен', ['Успех', 'var(--green-bar)'], ''],
-];
+const MONTHS = { 'янв': 'января' };
+const CITY = 'Санкт-Петербург';
+// Всё, что есть в строке таблицы, берётся из неё; поля, которых в таблице нет, — из макета карточки
+function orderData() {
+  const o = ORDERS[S.orderIdx];
+  const [id, time, date, sum, method, [status, color], secId, secName, no, desc] = o;
+  const [d, m] = date.split(' ');
+  const paid = status === 'Оплачен', waiting = status === 'Ожидает оплаты';
+  const int = sum.split(',')[0], dec = sum.split(',')[1];
+  const created = `${d} ${MONTHS[m] || m}, ${time}`;
+  const good = (desc.match(/«([^»]+)»/) || [])[0] || desc;
+  const kind = (desc.match(/за (заказ|композицию|букет|цветы)/) || [])[1];
+  const kindN = { 'заказ': 'Заказ', 'композицию': 'Композиция', 'букет': 'Букет', 'цветы': 'Цветы на свадьбу' }[kind] || 'Заказ';
+  const sector = `${secId} · ${secName}`;
+  const common = [['Описание', desc], ['№ заказа', no], ['Сектор', sector]];
+  const payer = [['Номер договора', '23344'], ['Номер счета', '40903 898 0 8498 0 448 393'], ['ФИО', 'Шапокляк Шариса Шапокляковна'], ['Город', CITY]];
+  return {
+    id, sum, int, dec, status, color, paid, created, method, date, time,
+    textColor: paid ? 'var(--green)' : waiting ? '#b87503' : '#d63a28',
+    details: [['Создан', created], ...common, ['Электронная почта', 'test@mail.ru'], ...payer],
+    drawerDetails: [...common, ['Номер телефона', '+7 911 833 88 88'], ['Эл. почта', 'test@mail.ru'], ...payer],
+    regular: [['Статус', `<span class="st"${paid ? '' : ' style="--c:var(--grey-bar)"'}>${paid ? 'Активный' : 'Не активен'}</span>`], ['Период', '27 января 2026 - 27 января 2027'], ['Списания', 'По понедельникам'], ['Сумма', `${dec === '00' ? int : sum} ₽`]],
+    ops: waiting ? [] : [['Регулярный платёж', time + ':32', date, paid ? ['Успех', 'var(--green-bar)'] : ['Ошибка', 'var(--red)'], paid ? '' : 'Операция не завершена. ПЦ не получил ответ от банка-эмитента']],
+    items: [[`${kindN} ${good}`, 'НДС не облагается']],
+  };
+}
+const methodTag = (m, style = '') => !m ? '' : `<span class="tag" style="${style}">${m === 'sbp' ? SBP + 'СБП' : ic('card', 14) + '•• 2256'}</span>`;
+const methodSub = m => !m ? '' : `<div class="c-sub right">${m === 'sbp' ? SBP + 'СБП' : ic('card', 12) + '•• 2256'}</div>`;
+const refund = o => o.paid ? `<button class="pill" data-toast="Откроется форма возврата">${ic('undo', 16)}Оформить возврат</button>` : '';
+const noOps = '<div class="empty"><b>Операций пока нет</b>Они появятся после оплаты заказа</div>';
 const fieldList = arr => arr.map(([l, v]) => `<div class="field"><span class="l">${l}</span><span class="v">${v}</span></div>`).join('');
 const money = (int, dec = '00') => `<span class="num">${int}</span><span class="dim">,${dec}</span>`;
 
 function Order(main) {
+  const o = orderData();
   main.innerHTML = `
   <div class="page w1000 page-enter" style="gap:20px">
     <div style="display:flex;flex-direction:column;gap:12px">
       <button class="back" data-go="payments" aria-label="Назад">${ic('back', 24)}</button>
-      <div class="order-title"><h1>Заказ 1245135151</h1><button class="copy-btn" data-copy="1245135151" aria-label="Скопировать номер">${ic('copy', 20)}</button></div>
+      <div class="order-title"><h1>Заказ ${o.id}</h1><button class="copy-btn" data-copy="${o.id}" aria-label="Скопировать номер">${ic('copy', 20)}</button></div>
     </div>
-    <div class="card amount-card">
-      <div class="amt">${money('3 200')} <span class="rub">₽</span></div>
-      <div class="tags"><span class="tag ok">Оплачен</span><span class="tag">${SBP}СБП</span></div>
-      <button class="pill" data-toast="Откроется форма возврата">${ic('undo', 16)}Оформить возврат</button>
+    <div class="card amount-card" style="--g:${o.color};--gt:${o.textColor}">
+      <div class="amt">${money(o.int, o.dec)} <span class="rub">₽</span></div>
+      <div class="tags"><span class="tag ok">${o.status}</span>${methodTag(o.method)}</div>
+      ${refund(o)}
     </div>
     <div style="padding-top:8px"><div class="seg" id="otabs"><span class="thumb"></span>
-      <button>Операции</button><button>Подробности</button><button>Позиции<span class="cnt">2</span></button>
+      <button>Операции</button><button>Подробности</button><button>Позиции<span class="cnt">${o.items.length}</span></button>
     </div></div>
     <div id="opanel"></div>
   </div>`;
@@ -769,23 +860,23 @@ function Order(main) {
   const tabs = [
     () => `<div class="card ops tab-panel">
         <div class="tr2 head" style="grid-template-columns:1fr 92px 270px 110px"><span>Тип и ID операции</span><span>Создана</span><span>Статус</span><span class="right" style="display:flex">Сумма, ₽</span></div>
-        ${OPS.map(o => `<div class="tr2" style="grid-template-columns:1fr 92px 270px 110px">
-          <div><div class="c-main" style="font-weight:500">${o[0]}</div><div class="c-sub">ID 3579279</div></div>
-          <div><div class="c-main num">${o[1]}</div><div class="c-sub">${o[2]}</div></div>
-          <div><span class="st" style="--c:${o[3][1]}">${o[3][0]}</span>${o[4] ? `<div class="c-sub ellipsis" style="display:block">${o[4]}</div>` : ''}</div>
-          <div class="right"><div class="c-main">${money('3 200')}</div><div class="c-sub right">${ic('card', 12)}•• 6543</div></div>
+        ${o.ops.length ? '' : noOps}${o.ops.map(p => `<div class="tr2" style="grid-template-columns:1fr 92px 270px 110px">
+          <div><div class="c-main" style="font-weight:500">${p[0]}</div><div class="c-sub">ID ${3579279 + S.orderIdx}</div></div>
+          <div><div class="c-main num">${p[1]}</div><div class="c-sub">${p[2]}</div></div>
+          <div><span class="st" style="--c:${p[3][1]}">${p[3][0]}</span>${p[4] ? `<div class="c-sub ellipsis" style="display:block">${p[4]}</div>` : ''}</div>
+          <div class="right"><div class="c-main">${money(o.int, o.dec)}</div>${methodSub(o.method)}</div>
         </div>`).join('')}
       </div>`,
     () => `<div class="tab-panel" style="display:flex;flex-direction:column;gap:16px">
-        <div class="card fields">${fieldList(DETAILS)}</div>
-        <div class="card fields"><div class="sub-h">Регулярный платёж <button data-toast="Меню регулярного платежа">${ic('more', 20)}</button></div>${fieldList(REGULAR)}</div>
+        <div class="card fields">${fieldList(o.details)}</div>
+        <div class="card fields"><div class="sub-h">Регулярный платёж <button data-toast="Меню регулярного платежа">${ic('more', 20)}</button></div>${fieldList(o.regular)}</div>
       </div>`,
     () => `<div class="card ops tab-panel">
         <div class="tr2 head" style="grid-template-columns:1fr 180px 150px"><span>Товар или услуга</span><span>Цена, ₽</span><span class="right" style="display:flex">Сумма, ₽</span></div>
-        ${[['Майка 42 S белый', 'НДС не облагается', '1 200'], ['Шорты 44 M красный', 'НДС 20%', '2 000']].map(p => `<div class="tr2" style="grid-template-columns:1fr 180px 150px">
+        ${o.items.map(p => `<div class="tr2" style="grid-template-columns:1fr 180px 150px">
           <div><div class="c-main" style="font-weight:500">${p[0]}</div><div class="c-sub">${p[1]}</div></div>
-          <div class="c-main" style="padding-top:3px">${money(p[2])} <span style="margin-left:6px">× 1</span></div>
-          <div class="c-main right">${money(p[2])}</div></div>`).join('')}
+          <div class="c-main" style="padding-top:3px">${money(o.int, o.dec)} <span style="margin-left:6px">× 1</span></div>
+          <div class="c-main right">${money(o.int, o.dec)}</div></div>`).join('')}
       </div>`,
   ];
   segmented($('#otabs'), S.orderTab, i => { S.orderTab = i; panel.innerHTML = tabs[i](); });
@@ -829,25 +920,26 @@ function closeLayer(instant) {
 }
 
 function openOrderDrawer() {
+  const o = orderData();
   openLayer(`
     <div class="scroll">
       <button class="x-btn" data-close aria-label="Закрыть">${ic('x', 22)}</button>
       <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-top:-4px">
         <div style="display:flex;flex-direction:column;gap:6px">
-          <div style="font-size:30px;line-height:36px;font-weight:600;letter-spacing:-.3px" class="num">3 200,00 ₽</div>
-          <div style="display:flex;align-items:center;gap:6px;font-size:15px;font-weight:500">Заказ 1245135151 <button class="copy-btn" style="color:var(--accent)" data-copy="1245135151">${ic('copy', 16)}</button></div>
-          <div class="c-sub" style="font-size:13px"><span class="st" style="font-size:13px;color:var(--text-2)">Оплачен</span> · 27 ноября, 12:52</div>
+          <div style="font-size:30px;line-height:36px;font-weight:600;letter-spacing:-.3px" class="num">${o.sum} ₽</div>
+          <div style="display:flex;align-items:center;gap:6px;font-size:15px;font-weight:500">Заказ ${o.id} <button class="copy-btn" style="color:var(--accent)" data-copy="${o.id}">${ic('copy', 16)}</button></div>
+          <div class="c-sub" style="font-size:13px"><span class="st" style="--c:${o.color};font-size:13px;color:var(--text-2)">${o.status}</span> · ${o.created}</div>
         </div>
-        <span class="tag" style="background:#fff">${SBP}СБП</span>
+        ${methodTag(o.method, 'background:#fff')}
       </div>
-      <div><button class="pill" data-toast="Откроется форма возврата">${ic('undo', 16)}Оформить возврат</button></div>
-      <div class="card fields" style="padding:6px 13px 8px">${fieldList([['Описание', 'Майка 42 S белый 1 шт. Шорты 44 M красный 1 шт'], ['№ Заказа', '856765'], ['Сектор', '5654 · ИП Иванов Иван Иванович'], ['Номер телефона', '+7 911 833 88 88'], ['Эл. почта', 'test@mail.ru'], ['Номер договора', '23344'], ['Номер счета', '40903 898 0 8498 0 448 393'], ['ФИО', 'Шапокляк Шариса Шапокляковна'], ['Город', 'Санкт-Петербург']])}</div>
+      ${o.paid ? `<div>${refund(o)}</div>` : ''}
+      <div class="card fields" style="padding:6px 13px 8px">${fieldList(o.drawerDetails)}</div>
       <div style="font-size:16px;font-weight:600;padding-top:8px">Операции</div>
       <div class="card" style="padding:6px 13px">
-        ${OPS.map(o => `<div style="display:flex;align-items:center;gap:12px;padding:12px 0">
+        ${o.ops.length ? '' : noOps}${o.ops.map(p => `<div style="display:flex;align-items:center;gap:12px;padding:12px 0">
           <span class="round" style="width:36px;height:36px">${ic('refresh', 18)}</span>
-          <div style="flex:1;min-width:0"><div class="c-main" style="font-weight:500;font-size:13.5px">${o[0]}</div><div class="c-sub">ID 3579279 · ${o[2]}, ${o[1]}</div></div>
-          <div class="right" style="display:flex;flex-direction:column;align-items:flex-end"><div class="c-main num" style="font-size:13.5px">3 200,00 ₽</div><div class="c-sub"><span class="st" style="--c:${o[3][1]};font-size:12px;color:var(--text-2)">${o[3][0]}</span></div></div>
+          <div style="flex:1;min-width:0"><div class="c-main" style="font-weight:500;font-size:13.5px">${p[0]}</div><div class="c-sub">ID ${3579279 + S.orderIdx} · ${p[2]}, ${p[1]}</div></div>
+          <div class="right" style="display:flex;flex-direction:column;align-items:flex-end"><div class="c-main num" style="font-size:13.5px">${o.sum} ₽</div><div class="c-sub"><span class="st" style="--c:${p[3][1]};font-size:12px;color:var(--text-2)">${p[3][0]}</span></div></div>
         </div>`).join('')}
       </div>
     </div>`, 'drawer', 838);
@@ -1030,10 +1122,23 @@ function Sectors(main) {
   }
   main.innerHTML = `
   <div class="page w640 page-enter" style="gap:16px">
-    <div class="h-row"><h1>Сектор<sup>3</sup></h1><button class="pill">${ic('search', 16)}Поиск</button></div>
-    <div class="list">${SECTORS.map((s, i) => `<button class="list-item row-in" data-sec="${i}" style="--d:${60 + i * 40}ms"><div class="grow"><div class="nm">${s}</div><div class="sb">7925</div></div></button>`).join('')}</div>
+    <div class="h-row"><h1>Сектор<sup>3</sup></h1><span id="secSearch" style="display:inline-flex"></span></div>
+    <div class="list" id="secRows"></div>
   </div>`;
-  $$('[data-sec]', main).forEach(b => b.addEventListener('click', () => {
+  const box = $('#secRows', main);
+  const rows = () => {
+    const re = searchRe(S.qSec);
+    const found = SECTORS.map((n, i) => [n, i]).filter(([n]) => matches([n.replace('<br>', ' '), '7925'], re));
+    if (!found.length) {
+      box.innerHTML = `<div class="card">${emptyHtml(S.qSec)}</div>`;
+      $('[data-reset]', box).addEventListener('click', () => search.reset());
+      return;
+    }
+    // перенос строки из макета держим только вне поиска, чтобы подсветка не рвалась
+    box.innerHTML = found.map(([n, i]) => `<button class="list-item" data-sec="${i}"><div class="grow"><div class="nm">${re ? hl(n.replace('<br>', ' '), re) : n}</div><div class="sb">${hl('7925', re)}</div></div></button>`).join('');
+    wireRows();
+  };
+  const wireRows = () => $$('[data-sec]', main).forEach(b => b.addEventListener('click', () => {
     const name = SECTORS[+b.dataset.sec].replace('<br>', ' ');
     const d = openLayer(`
       <div class="scroll">
@@ -1045,6 +1150,8 @@ function Sectors(main) {
     b.classList.add('sel-on');
     wireAcc(d);
   }));
+  const search = mountSearch($('#secSearch', main), 'qSec', 'Название или номер сектора', rows);
+  rows();
 }
 
 /* ============================================================
