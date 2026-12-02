@@ -1236,7 +1236,7 @@ function Staff(main) {
       <button class="list-item row-in" data-st="${i}" style="--d:${60 + i * 50}ms">
         <div class="grow"><div class="nm">${n}</div><div class="sb">${dm}</div></div>
         <span class="sb" style="font-size:13px;color:var(--text-2);margin-top:14px">Сектор ${sc}</span>
-        <span class="role-ic ${r === 'view' ? 'view' : ''}" style="margin-top:14px" title="${r === 'view' ? 'Только просмотр' : 'Полный доступ'}">${ic(r === 'view' ? 'eye' : 'pencil', 11, 2)}</span>
+        <span class="role-ic ${r === 'view' ? 'view' : ''}" style="margin-top:14px" title="${r === 'view' ? 'Частичный доступ' : 'Полный доступ'}">${ic(r === 'view' ? 'eye' : 'pencil', 11, 2)}</span>
       </button>`).join('')}</div>
   </div>`;
   $('#staffNew', main).addEventListener('click', openNewStaff);
@@ -1251,7 +1251,7 @@ function Staff(main) {
           <div style="font-size:15px;color:var(--text-2);margin-top:6px">${dm} · <button style="color:var(--text-2)" data-copy="${n}${dm}">Скопировать почту</button></div></div>
         <div class="h-row" style="padding-top:18px"><div style="font-size:20px;font-weight:600">Доступы<sup style="font-size:12px;font-weight:400;color:var(--text-2);margin-left:4px">1</sup></div><button class="pill" style="height:30px;font-size:13px" data-toast="Выбор сектора и уровня доступа">${ic('plus', 14)}Добавить</button></div>
         <button class="card" style="display:flex;align-items:center;padding:14px 13px;text-align:left;width:100%" data-toast="Редактирование доступа">
-          <div style="flex:1"><div style="font-size:14px;font-weight:500">${n}</div><div style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px;color:var(--text-2)"><span class="role-ic ${r === 'view' ? 'view' : ''}">${ic(r === 'view' ? 'eye' : 'pencil', 11, 2)}</span>${r === 'view' ? 'Просмотр' : 'Полный'}</div></div>
+          <div style="flex:1"><div style="font-size:14px;font-weight:500">${n}</div><div style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px;color:var(--text-2)"><span class="role-ic ${r === 'view' ? 'view' : ''}">${ic(r === 'view' ? 'eye' : 'pencil', 11, 2)}</span>${r === 'view' ? 'Частичный' : 'Полный'}</div></div>
           <span style="color:var(--accent)">${ic('right', 18, 2)}</span>
         </button>
       </div>
