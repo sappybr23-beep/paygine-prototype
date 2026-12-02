@@ -314,6 +314,25 @@ mark { background: #dfe1fb; color: inherit; border-radius: 3px; }
 .list-item .sb { font-size: 13px; line-height: 18px; color: var(--text-2); margin-top: 2px; }
 .list-item .grow { flex: 1; min-width: 0; }
 .staff .nm { font-size: 16px; line-height: 22px; }
+/* новый сотрудник */
+.staff-new { gap: 32px !important; }
+.staff-new h2 { margin: 0; font-size: 30px; line-height: 36px; font-weight: 600; letter-spacing: -.3px; }
+.staff-new h3 { margin: 0; font-size: 20px; line-height: 36px; font-weight: 500; letter-spacing: -.2px; }
+.staff-new .x-btn { width: 24px; height: 24px; margin: 0 0 16px; }
+.ff { position: relative; display: flex; flex-direction: column; justify-content: center; gap: 2px; width: 100%; height: 56px; padding: 0 16px; border-radius: 12px; background: var(--surface); text-align: left; font-weight: 500; transition: box-shadow .2s; }
+.ff:focus-within { box-shadow: 0 0 0 2px var(--accent) inset; }
+.ff.bad { box-shadow: 0 0 0 2px var(--red) inset; }
+.ff .l { font-size: 12px; line-height: 16px; letter-spacing: -.12px; color: var(--text-2); }
+.ff input, .ff .v { font-size: 16px; line-height: 20px; letter-spacing: -.16px; font-weight: 500; color: var(--text); border: 0; outline: 0; background: none; padding: 0; width: 100%; }
+.ff .menu { width: 100%; }
+.ff-help { margin-top: 6px; font-size: 12px; line-height: 16px; font-weight: 500; letter-spacing: -.12px; color: var(--text-2); }
+.ff-help.bad { color: var(--red); }
+.lvls { display: flex; gap: 12px; margin-top: 16px; }
+.lvl { display: inline-flex; align-items: center; gap: 10px; height: 48px; padding: 0 18px 0 16px; border-radius: 24px; background: var(--surface); font-size: 18.667px; line-height: 26.667px; font-weight: 500; transition: background .2s, color .2s; }
+.lvl .ic { color: var(--lc); transition: color .2s; }
+.lvl.on { background: #5473e8; color: #fff; }
+.lvl.on .ic { color: #fff; }
+.can { margin: 16px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 16px; font-size: 16px; line-height: 20px; font-weight: 500; letter-spacing: -.16px; color: var(--text-2); }
 .role-ic { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
 .role-ic.view { background: var(--green-soft); color: var(--green); }
 .acc { display: flex; align-items: center; justify-content: space-between; padding: 0 16px; height: 56px; font-size: 15px; font-weight: 500; width: 100%; }
@@ -1157,28 +1176,79 @@ function Sectors(main) {
 /* ============================================================
    СОТРУДНИКИ
    ============================================================ */
-const STAFF = [['dmitry.market.manager', 'edit'], ['alexei.smirnov', 'edit'], ['elena.avdeeva', 'view']];
+const STAFF = [['dmitry.market.manager', 'edit', '@gmail.com', '7923'], ['alexei.smirnov', 'edit', '@gmail.com', '7923'], ['elena.avdeeva', 'view', '@gmail.com', '7923']];
+const STAFF_SECTORS = ['7923 · ИП Смирнов Денис Сергеевич', '7925 · ИП Иванова Мария Петровна', '5654 · ИП Иванов Иван Иванович'];
+const STAFF_CAN = {
+  edit: ['Просматривать заказы и операции', 'Создавать заказы и проводить возвраты', 'Отправлять квитанции по операциям', 'Выгружать списки заказов в Excel'],
+  view: ['Просматривать заказы и операции', 'Отправлять квитанции по операциям', 'Выгружать списки заказов в Excel'],
+};
+const EMAIL_RE = /^[a-zа-яё0-9._+-]+@[a-zа-яё0-9-]+(\.[a-zа-яё0-9-]+)+$/i;
+function openNewStaff() {
+  const st = { sector: STAFF_SECTORS[0], level: 'edit' };
+  const d = openLayer(`
+    <div class="scroll staff-new">
+      <div><button class="x-btn" data-close aria-label="Закрыть">${ic('close', 24)}</button><h2>Новый сотрудник</h2></div>
+      <div><label class="ff" id="nsMailBox"><span class="l">E-mail</span><input id="nsMail" type="email" value="user4234@mail.ru" autocomplete="off" spellcheck="false"></label>
+        <div class="ff-help" id="nsMailHelp"></div></div>
+      <div><button class="ff" data-menu="nssec"><span class="l">Сектор</span><span class="v" id="nsSec">${st.sector}</span></button>
+        <div class="ff-help">Потом поменять будет нельзя</div></div>
+      <div><h3>Уровень доступа</h3>
+        <div class="lvls" role="radiogroup" aria-label="Уровень доступа">
+          <button class="lvl" role="radio" data-lvl="edit" style="--lc:#5473e8">${ic('acc-edit', 24)}Полный</button>
+          <button class="lvl" role="radio" data-lvl="view" style="--lc:#1ace4a">${ic('acc-view', 20)}Частичный</button>
+        </div></div>
+      <div><h3>Сотрудник сможет</h3><ul class="can" id="nsCan"></ul></div>
+    </div>
+    <div class="foot"><button class="btn" id="nsGo" style="font-size:18px">Создать сотрудника</button></div>`, 'drawer', 516);
+  const mail = $('#nsMail', d), help = $('#nsMailHelp', d);
+  const setErr = t => {
+    help.textContent = t || 'На него отправим ссылку для входа в личный кабинет';
+    help.classList.toggle('bad', !!t); $('#nsMailBox', d).classList.toggle('bad', !!t);
+  };
+  const setLevel = v => {
+    st.level = v;
+    $$('[data-lvl]', d).forEach(b => { b.classList.toggle('on', b.dataset.lvl === v); b.setAttribute('aria-checked', b.dataset.lvl === v); });
+    $('#nsCan', d).innerHTML = STAFF_CAN[v].map(t => `<li>${t}</li>`).join('');
+  };
+  setErr(); setLevel('edit');
+  mail.addEventListener('input', () => setErr());
+  $$('[data-lvl]', d).forEach(b => b.addEventListener('click', () => setLevel(b.dataset.lvl)));
+  const sec = $('[data-menu="nssec"]', d);
+  sec.addEventListener('click', () => dropdown(sec, STAFF_SECTORS, st.sector, v => { st.sector = v; $('#nsSec', d).textContent = v; }));
+  const submit = () => {
+    const m = mail.value.trim(), at = m.indexOf('@');
+    const err = !m ? 'Введите e-mail' : !EMAIL_RE.test(m) ? 'Проверьте e-mail, в нём ошибка'
+      : STAFF.some(x => (x[0] + x[2]).toLowerCase() === m.toLowerCase()) ? 'Сотрудник с таким e-mail уже есть' : '';
+    if (err) { setErr(err); mail.focus(); return; }
+    STAFF.push([m.slice(0, at), st.level, m.slice(at), st.sector.slice(0, 4)]);
+    $('#nsGo', d).disabled = true;
+    closeLayer(); render(); toast('Сотрудник создан, ссылка отправлена на ' + m);
+  };
+  $('#nsGo', d).addEventListener('click', submit);
+  mail.addEventListener('keydown', e => { if (e.key === 'Enter') submit(); });
+}
 function Staff(main) {
   main.innerHTML = `
   <div class="page w640 page-enter" style="gap:16px">
-    <div class="h-row" style="padding-top:8px"><h1>Сотрудники<sup>3</sup></h1><button class="pill" data-toast="Откроется форма приглашения сотрудника">${ic('plus', 16)}Создать</button></div>
+    <div class="h-row" style="padding-top:8px"><h1>Сотрудники<sup>${STAFF.length}</sup></h1><button class="pill" id="staffNew">${ic('plus', 16)}Создать</button></div>
     <div style="margin-top:-4px"><button class="chip" data-menu="ssec"><span class="lbl">Сектор:</span>&nbsp;<span id="ssecV">Все</span>${ic('chev', 16)}</button></div>
-    <div class="list staff">${STAFF.map(([n, r], i) => `
+    <div class="list staff">${STAFF.map(([n, r, dm, sc], i) => `
       <button class="list-item row-in" data-st="${i}" style="--d:${60 + i * 50}ms">
-        <div class="grow"><div class="nm">${n}</div><div class="sb">@gmail.com</div></div>
-        <span class="sb" style="font-size:13px;color:var(--text-2);margin-top:14px">Сектор 7923</span>
+        <div class="grow"><div class="nm">${n}</div><div class="sb">${dm}</div></div>
+        <span class="sb" style="font-size:13px;color:var(--text-2);margin-top:14px">Сектор ${sc}</span>
         <span class="role-ic ${r === 'view' ? 'view' : ''}" style="margin-top:14px" title="${r === 'view' ? 'Только просмотр' : 'Полный доступ'}">${ic(r === 'view' ? 'eye' : 'pencil', 11, 2)}</span>
       </button>`).join('')}</div>
   </div>`;
+  $('#staffNew', main).addEventListener('click', openNewStaff);
   const sel = $('[data-menu="ssec"]', main);
   sel.addEventListener('click', () => dropdown(sel, ['Все', '7923', '7925', '5654'], $('#ssecV').textContent, v => $('#ssecV').textContent = v));
   $$('[data-st]', main).forEach(b => b.addEventListener('click', () => {
-    const [n, r] = STAFF[+b.dataset.st];
+    const [n, r, dm] = STAFF[+b.dataset.st];
     openLayer(`
       <div class="scroll">
         <button class="x-btn" data-close aria-label="Закрыть">${ic('x', 22)}</button>
         <div><div style="font-size:30px;line-height:36px;font-weight:600;letter-spacing:-.3px">${n}</div>
-          <div style="font-size:15px;color:var(--text-2);margin-top:6px">@gmail.com · <button style="color:var(--text-2)" data-copy="${n}@gmail.com">Скопировать почту</button></div></div>
+          <div style="font-size:15px;color:var(--text-2);margin-top:6px">${dm} · <button style="color:var(--text-2)" data-copy="${n}${dm}">Скопировать почту</button></div></div>
         <div class="h-row" style="padding-top:18px"><div style="font-size:20px;font-weight:600">Доступы<sup style="font-size:12px;font-weight:400;color:var(--text-2);margin-left:4px">1</sup></div><button class="pill" style="height:30px;font-size:13px" data-toast="Выбор сектора и уровня доступа">${ic('plus', 14)}Добавить</button></div>
         <button class="card" style="display:flex;align-items:center;padding:14px 13px;text-align:left;width:100%" data-toast="Редактирование доступа">
           <div style="flex:1"><div style="font-size:14px;font-weight:500">${n}</div><div style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px;color:var(--text-2)"><span class="role-ic ${r === 'view' ? 'view' : ''}">${ic(r === 'view' ? 'eye' : 'pencil', 11, 2)}</span>${r === 'view' ? 'Просмотр' : 'Полный'}</div></div>
